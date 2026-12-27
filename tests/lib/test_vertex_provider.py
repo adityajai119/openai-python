@@ -468,12 +468,22 @@ def test_async_google_auth_cancellation_stops_waiting_on_trio() -> None:
 
         async with AsyncOpenAI(
             provider=vertex(base_url="https://trusted.invalid/v1", credentials=credentials),
-            timeout=0.3,
+            timeout=30,
             max_retries=0,
             http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(handle)),
         ) as client:
-            with pytest.raises(TimeoutError), anyio.fail_after(0.3):
-                await client.responses.create(model="customer-model", input="hello")
+            # Cancel only once authentication has actually started; a fixed 0.3 s
+            # budget also covers one-off imports (requests, google.auth) that can
+            # take longer than that on a slow or loaded CI machine.
+            with anyio.fail_after(60), anyio.CancelScope() as scope:
+
+                async def cancel_when_auth_starts() -> None:
+                    await anyio.to_thread.run_sync(started.wait, abandon_on_cancel=True)
+                    scope.cancel()
+
+                async with anyio.create_task_group() as tg:
+                    tg.start_soon(cancel_when_auth_starts)
+                    await client.responses.create(model="customer-model", input="hello")
             assert started.is_set()
             assert not finished.is_set()
 
