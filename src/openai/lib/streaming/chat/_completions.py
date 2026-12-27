@@ -420,7 +420,9 @@ class ChatCompletionStreamState(Generic[ResponseFormatT]):
                     construct_type(
                         type_=ParsedChoiceSnapshot,
                         value={
-                            **choice.model_dump(exclude_unset=True, exclude={"delta"}),
+                            # `logprobs` is accumulated below (initialised on first sight, extended on later
+                            # chunks); including it here would count this chunk's logprobs twice.
+                            **choice.model_dump(exclude_unset=True, exclude={"delta", "logprobs"}),
                             "message": accumulate_delta({}, cast("dict[object, object]", choice.delta.to_dict())),
                         },
                     ),
